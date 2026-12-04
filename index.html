@@ -179,6 +179,7 @@ a.btn.call{background:#7c3aed}
       <button class="green" onclick="openBatch()">Navigate Next 9 Stops (Google Maps)</button>
       <div class="row">
         <input id="drvSearch" placeholder="Filter stops…" oninput="render()" style="margin-top:0" />
+        <button class="dark sm" id="togglePinsBtn" onclick="toggleAllPins()">All Pins</button>
         <button class="dark sm" id="toggleDoneBtn" onclick="toggleDone()">Hide Done</button>
       </div>
     </div>
@@ -216,7 +217,7 @@ async function installApp(){
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS=['#2563eb','#16a34a','#9333ea','#ea580c','#0891b2','#ef4444'];
-let token=sessionStorage.getItem('rd_token'), me=null, S=null, fitted=false, lastSent=0, wakeLock=null, watchId=null, showDone=true, lastDeleted=null;
+let token=sessionStorage.getItem('rd_token'), me=null, S=null, fitted=false, lastSent=0, wakeLock=null, watchId=null, showDone=true, showAllPins=false, lastDeleted=null;
 let queue=JSON.parse(sessionStorage.getItem('rd_q')||'[]');
 
 function toast(msg,err=false){const t=$('toast');t.innerText=msg;t.style.background=err?'#dc2626':'#0f172a';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',3200);}
@@ -273,7 +274,6 @@ function start(user){
   if(me.role==='DRIVER'){$('driverTitle').innerText='Driver: '+me.username;startGps();}
   refresh(); setInterval(refresh,10000);
 }
-(async()=>{ if(token){try{start(await api('/api/me'));}catch(e){}} })();
 
 function startGps(){
   if(!navigator.geolocation){$('gpsStatus').innerText='GPS not supported';return;}
@@ -316,7 +316,8 @@ function render(){
     });
     renderAdmin();
   } else {
-    pend.forEach((s,i)=>L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[26,26]})}).bindPopup(esc(s.address)).addTo(layer));
+    const mapPend=showAllPins?pend:pend.slice(0,10);
+    mapPend.forEach((s,i)=>L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[26,26]})}).bindPopup(esc(s.address)).addTo(layer));
     done.forEach(s=>L.circleMarker([s.lat,s.lon],{radius:6,fillColor:'#16a34a',fillOpacity:1,color:'#fff',weight:1}).addTo(layer));
     renderDriver(pend,done);
   }
@@ -326,6 +327,7 @@ function render(){
 const navUrl=(la,lo)=>`https://www.google.com/maps/dir/?api=1&destination=${la},${lo}&travelmode=driving`;
 function focusStop(la,lo){map.setView([la,lo],16);}
 function toggleDone(){showDone=!showDone;$('toggleDoneBtn').innerText=showDone?'Hide Done':'Show Done';render();}
+function toggleAllPins(){showAllPins=!showAllPins;$('togglePinsBtn').innerText=showAllPins?'Next 10':'All Pins';render();}
 
 function renderDriver(pend,done){
   const total=pend.length+done.length, distKm=(S.routes.reduce((a,r)=>a+(r.total_distance_m||0),0)/1000).toFixed(1);
@@ -364,7 +366,11 @@ function pickFail(r){if(failTargetId!=null){setStatus(failTargetId,'FAILED',r);c
 function submitFail(){const n=$('failNote').value.trim()||'Not home';if(failTargetId!=null){setStatus(failTargetId,'FAILED',n);closeFail();}}
 function setStatus(id,status,note=''){
   queue.push({id,status,note}); sessionStorage.setItem('rd_q',JSON.stringify(queue));
-  const s=S.stops.find(x=>x.id===id); if(s){s.status=status;s.note=note;if(status==='FAILED')s.route_active=1;} render(); flush().then(refresh);
+  const s=S.stops.find(x=>x.id===id); if(s){s.status=status;s.note=note;if(status==='FAILED')s.route_active=1;}
+  render();
+  const next=S.stops.find(x=>x.route_active&&x.status!=='COMPLETED');
+  if(next) focusStop(next.lat,next.lon);
+  flush().then(refresh);
 }
 async function flush(){
   while(queue.length){
