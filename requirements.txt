@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pandas
+scikit-learn
+shapely
+ortools
+requests
+geopy
+python-multipart

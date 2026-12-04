@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#2563eb" />
+<link rel="manifest" href="/manifest.json" />
+<link rel="icon" href="/icon.svg" />
+<title>RouteDriver</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+<style>
+:root{--bg:#f1f5f9;--panel:#f8fafc;--card:#ffffff;--border:#e2e8f0;--text:#0f172a;--muted:#64748b;--primary:#2563eb;--primary-h:#1d4ed8;--green:#16a34a;--red:#dc2626;--amber:#f59e0b;--dark:#475569;--radius:12px}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;height:100dvh;background:var(--bg);color:var(--text)}
+#sidebar{width:400px;padding:14px;background:var(--panel);border-right:1px solid #cbd5e1;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+#map{flex:1}
+@media(max-width:768px){body{flex-direction:column-reverse}#map{height:40dvh;width:100%;flex:none}#sidebar{width:100%;height:60dvh;border-right:none;border-top:2px solid #cbd5e1;padding:12px}}
+.card{background:var(--card);border:1px solid var(--border);padding:14px;border-radius:var(--radius);box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.hdr{display:flex;justify-content:space-between;align-items:center;gap:8px}
+button{background:var(--primary);color:#fff;border:none;padding:10px 12px;border-radius:8px;cursor:pointer;width:100%;margin-top:8px;font-weight:600;font-size:14px;transition:opacity .15s}
+button:hover{opacity:.92}button:active{opacity:.82}button:disabled{opacity:.5;cursor:not-allowed}
+button.green{background:var(--green)}button.red{background:var(--red)}button.dark{background:var(--dark);padding:7px 10px;font-size:13px}
+button.sm{width:auto;margin:0;padding:5px 9px;font-size:12px}
+input,select{width:100%;padding:9px 10px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;background:#fff;color:var(--text)}
+input:focus,select:focus{outline:2px solid #93c5fd;border-color:var(--primary)}
+input[type=checkbox]{width:auto;margin-right:6px}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:#e2e8f0;padding:4px;border-radius:10px}
+.tab{background:transparent;color:var(--dark);margin:0;padding:7px 4px;font-size:12px;border-radius:7px}
+.tab.active{background:#fff;color:var(--primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.stop{background:#fff;border:1px solid var(--border);border-left:5px solid var(--primary);padding:12px;border-radius:10px;margin-bottom:8px;cursor:pointer}
+.stop.next{border-left-color:var(--amber);box-shadow:0 0 0 2px #fde68a}
+.stop.done{border-left-color:var(--green);opacity:.68}.stop.failed{border-left-color:var(--red)}
+.row{display:flex;gap:8px;margin-top:8px;align-items:center}.row button,.row a{flex:1;margin-top:0;padding:10px 6px;font-size:13px}
+a.btn{display:block;text-align:center;background:#0f766e;color:#fff;border-radius:8px;text-decoration:none;font-weight:600}
+a.btn.call{background:#7c3aed}
+.muted{font-size:12px;color:var(--muted)}.bar{height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin-top:6px}
+.bar div{height:100%;background:var(--green);transition:width .3s}
+.pin{background:var(--primary);color:#fff;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;background:#e2e8f0;color:#334155}
+.badge.ok{background:#dcfce7;color:#166534}.badge.err{background:#fee2e2;color:#991b1b}.badge.warn{background:#fef3c7;color:#92400e}
+.list-item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
+.list-item:last-child{border-bottom:none}
+.offline{background:#fef3c7;color:#92400e;padding:8px 10px;border-radius:8px;font-size:12px;display:none}
+#toast{position:fixed;bottom:16px;right:16px;background:#0f172a;color:#fff;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:500;display:none;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <div id="offline" class="offline"></div>
+  <div id="loginBox" class="card">
+    <h2 style="margin:0 0 4px">RouteDriver</h2>
+    <div class="muted" style="margin-bottom:10px">One login for Admin &amp; Driver · Cost-free dispatch</div>
+    <input id="user" placeholder="Username" autocapitalize="none" onkeydown="if(event.key==='Enter')$('pass').focus()" />
+    <input id="pass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')login()" />
+    <button onclick="login()">Sign In</button>
+    <button id="installBtn" class="dark" style="display:none;margin-top:8px" onclick="installApp()">📲 Download / Install App</button>
+  </div>
+
+  <div id="adminPanel" style="display:none;flex-direction:column;gap:10px">
+    <div class="card hdr">
+      <div><strong>Admin Dashboard</strong><div class="muted" id="adminSub">Live Dispatch</div></div>
+      <div style="display:flex;gap:6px"><button class="dark sm" onclick="refresh()" title="Refresh">↻</button><button class="dark sm" onclick="logout()">Logout</button></div>
+    </div>
+    <div class="tabs">
+      <button class="tab active" onclick="setTab('dispatch',this)">Dispatch</button>
+      <button class="tab" onclick="setTab('addresses',this)">Addresses</button>
+      <button class="tab" onclick="setTab('zones',this)">Zones</button>
+      <button class="tab" onclick="setTab('drivers',this)">Drivers</button>
+      <button class="tab" onclick="setTab('logs',this)">Logs</button>
+    </div>
+
+    <div id="tab-dispatch" class="tab-pane">
+      <div id="adminStats" class="card"></div>
+      <div class="card">
+        <b>Optimize &amp; Dispatch</b>
+        <div class="muted" style="margin-top:4px">Split deliveries across days, or optimize a specific day's batch.</div>
+        <div class="row" style="margin-top:6px">
+          <input type="number" id="numDays" value="4" min="1" max="30" style="margin-top:0;width:75px" title="Number of days" />
+          <button class="dark" onclick="splitDays()" style="margin-top:0">Split into Days</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <select id="optDay" style="margin-top:0;width:115px"><option value="0">All Days</option></select>
+          <button class="green" id="optBtn" onclick="runOptimization()" style="margin-top:0">Optimize Drivers</button>
+        </div>
+        <div class="row">
+          <button class="dark" onclick="exportCsv()">Export CSV Report</button>
+          <button class="red" onclick="resetDay()">Reset Day</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="hdr"><b>Active Stops</b><span class="muted" id="stopCount"></span></div>
+        <div id="adminStops" style="max-height:260px;overflow-y:auto;margin-top:6px"></div>
+      </div>
+    </div>
+
+    <div id="tab-addresses" class="tab-pane" style="display:none">
+      <div class="card">
+        <div class="hdr"><b>Upload CSV</b><a href="/api/template.csv" class="muted">template.csv</a></div>
+        <input type="file" id="csvFile" accept=".csv" />
+        <label class="muted" style="display:flex;align-items:center;margin-top:6px"><input type="checkbox" id="replace" />Start new day (wipes all data)</label>
+        <button onclick="uploadCsv()" id="upBtn">Upload CSV</button>
+      </div>
+      <div class="card">
+        <b>Add Single Address</b>
+        <input id="newAddr" placeholder="Street address or Google Maps / location link" onkeydown="if(event.key==='Enter')addAddr()" />
+        <input id="newHouse" placeholder="House Name / Landmark (optional, e.g. X House)" onkeydown="if(event.key==='Enter')addAddr()" />
+        <input id="newPhone" placeholder="Phone (optional)" onkeydown="if(event.key==='Enter')addAddr()" />
+        <button class="dark" onclick="addAddr()">Add Address</button>
+      </div>
+      <div class="card">
+        <div class="row" style="margin-top:0;margin-bottom:6px">
+          <input id="addrSearch" placeholder="Search addresses…" oninput="renderAdmin()" style="margin-top:0" />
+          <button id="undoDelBtn" class="dark sm" style="display:none" onclick="undoDelete()">Revert Delete</button>
+        </div>
+        <div id="addrList" style="max-height:280px;overflow-y:auto"></div>
+      </div>
+    </div>
+
+    <div id="tab-zones" class="tab-pane" style="display:none">
+      <div class="card">
+        <b>Delivery Zones</b>
+        <div class="muted">Auto-split or draw a polygon/rectangle on the map.</div>
+        <div class="row" style="margin-top:6px">
+          <input type="number" id="numZones" value="3" min="1" max="10" style="margin-top:0;width:80px" />
+          <button onclick="autoZones()" style="margin-top:0">Auto-Split Zones</button>
+        </div>
+        <div id="zoneList" style="margin-top:8px"></div>
+        <button class="dark" onclick="clearZones()">Clear All Zones</button>
+      </div>
+    </div>
+
+    <div id="tab-drivers" class="tab-pane" style="display:none">
+      <div class="card">
+        <b>Add Driver</b>
+        <input id="drvUser" placeholder="Username" autocapitalize="none" />
+        <input id="drvPass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')addDriver()" />
+        <button onclick="addDriver()">Create Driver</button>
+      </div>
+      <div class="card"><b>Drivers</b><div id="driverList"></div></div>
+    </div>
+
+    <div id="tab-logs" class="tab-pane" style="display:none">
+      <div class="card">
+        <b>Driver Completion Summary</b>
+        <div id="logSummary" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <b>Driver Activity Logs</b>
+        <div class="row" style="margin-top:6px">
+          <select id="logDrvFilter" onchange="renderAdmin()" style="margin-top:0"><option value="">All Drivers</option></select>
+          <select id="logActFilter" onchange="renderAdmin()" style="margin-top:0">
+            <option value="">All Actions</option>
+            <option value="ALL_DONE">All Done</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="FAILED">Failed</option>
+            <option value="PENDING">Reopened</option>
+            <option value="LOGIN">Login</option>
+            <option value="GPS">GPS</option>
+          </select>
+        </div>
+        <div id="logList" style="max-height:320px;overflow-y:auto;margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="driverPanel" style="display:none;flex-direction:column;gap:10px">
+    <div class="card">
+      <div class="hdr">
+        <strong id="driverTitle" style="font-size:16px">My Route</strong>
+        <div style="display:flex;gap:6px"><button class="dark sm" onclick="refresh()" title="Refresh">↻</button><button class="dark sm" onclick="logout()">Logout</button></div>
+      </div>
+      <div id="gpsStatus" class="muted" style="color:var(--green);margin-top:4px">Starting GPS…</div>
+      <div id="progress" class="muted" style="margin-top:6px"></div>
+      <div class="bar"><div id="progBar" style="width:0%"></div></div>
+      <button class="green" onclick="openBatch()">Navigate Next 9 Stops (Google Maps)</button>
+      <div class="row">
+        <input id="drvSearch" placeholder="Filter stops…" oninput="render()" style="margin-top:0" />
+        <button class="dark sm" id="toggleDoneBtn" onclick="toggleDone()">Hide Done</button>
+      </div>
+    </div>
+    <div id="driverStops"></div>
+  </div>
+</div>
+<div id="map"></div>
+<div id="failModal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9998;align-items:center;justify-content:center;padding:16px">
+  <div class="card" style="width:100%;max-width:340px;margin:0">
+    <b>Mark Stop Failed</b>
+    <div class="muted" style="margin-top:4px">Tap a reason or type your own:</div>
+    <div class="row" style="flex-wrap:wrap;margin-top:8px">
+      <button class="dark sm" onclick="pickFail('Not home')">Not home</button>
+      <button class="dark sm" onclick="pickFail('Wrong address')">Wrong address</button>
+      <button class="dark sm" onclick="pickFail('Refused')">Refused</button>
+      <button class="dark sm" onclick="pickFail('Closed')">Closed</button>
+    </div>
+    <input id="failNote" placeholder="Or type custom reason…" onkeydown="if(event.key==='Enter')submitFail()" />
+    <div class="row">
+      <button class="red" onclick="submitFail()">Confirm Failed</button>
+      <button class="dark" onclick="closeFail()">Cancel</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;const b=$('installBtn');if(b)b.style.display='block';});
+async function installApp(){
+  if(!deferredPrompt) return toast('Use browser menu → Install App / Add to Home Screen');
+  deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt=null; $('installBtn').style.display='none';
+}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS=['#2563eb','#16a34a','#9333ea','#ea580c','#0891b2','#ef4444'];
+let token=sessionStorage.getItem('rd_token'), me=null, S=null, fitted=false, lastSent=0, wakeLock=null, watchId=null, showDone=true, lastDeleted=null;
+let queue=JSON.parse(sessionStorage.getItem('rd_q')||'[]');
+
+function toast(msg,err=false){const t=$('toast');t.innerText=msg;t.style.background=err?'#dc2626':'#0f172a';t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',3200);}
+
+const map=L.map('map').setView([16.5062,80.6480],13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const layer=L.layerGroup().addTo(map), drawn=new L.FeatureGroup().addTo(map);
+map.addControl(new L.Control.Draw({draw:{polygon:true,rectangle:true,polyline:false,circle:false,marker:false,circlemarker:false},edit:{featureGroup:drawn}}));
+map.on(L.Draw.Event.CREATED,async e=>{
+  if(!me||me.role!=='ADMIN') return;
+  const coords=e.layer.getLatLngs()[0].map(ll=>[ll.lng,ll.lat]);
+  const name=prompt('Zone name:','Custom Zone'); if(!name) return;
+  await call('/api/zones/manual',{json:{name,coordinates:coords}}); toast('Zone created'); refresh();
+});
+map.on(L.Draw.Event.DELETED,async e=>{
+  if(!me||me.role!=='ADMIN') return;
+  for(const l of Object.values(e.layers._layers)){
+    if(l._zoneId) await call(`/api/zones/${l._zoneId}`,{method:'DELETE'});
+  }
+  toast('Zone(s) deleted'); refresh();
+});
+
+function setTab(name,btn){
+  document.querySelectorAll('.tab-pane').forEach(p=>p.style.display='none');
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  $('tab-'+name).style.display='block'; btn.classList.add('active');
+}
+
+async function api(path,opt={}){
+  opt.headers={...(opt.headers||{}),Authorization:'Bearer '+token};
+  if(opt.json){opt.method=opt.method||'POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(opt.json);}
+  const r=await fetch(path,opt);
+  if(r.status===401){logout();throw new Error('Session expired');}
+  if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.detail||'Request failed');}
+  return r.json();
+}
+async function call(path,opt){try{return await api(path,opt);}catch(e){toast(e.message,true);throw e;}}
+
+async function login(){
+  const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username:$('user').value.trim(),password:$('pass').value})});
+  if(!r.ok) return toast('Invalid username or password',true);
+  const d=await r.json(); token=d.token; sessionStorage.setItem('rd_token',token); start(d.user);
+}
+function logout(){
+  sessionStorage.removeItem('rd_token'); sessionStorage.removeItem('rd_q');
+  if(watchId!=null) navigator.geolocation.clearWatch(watchId);
+  location.reload();
+}
+function start(user){
+  me=user; $('loginBox').style.display='none';
+  $(me.role==='ADMIN'?'adminPanel':'driverPanel').style.display='flex';
+  if(me.role==='DRIVER'){$('driverTitle').innerText='Driver: '+me.username;startGps();}
+  refresh(); setInterval(refresh,10000);
+}
+(async()=>{ if(token){try{start(await api('/api/me'));}catch(e){}} })();
+
+function startGps(){
+  if(!navigator.geolocation){$('gpsStatus').innerText='GPS not supported';return;}
+  watchId=navigator.geolocation.watchPosition(p=>{
+    const {latitude:lat,longitude:lon}=p.coords;
+    $('gpsStatus').innerText=`Live GPS ✓ ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    $('gpsStatus').style.color='var(--green)';
+    window.myPos=[lat,lon]; drawMe();
+    if(Date.now()-lastSent<10000) return; lastSent=Date.now();
+    api('/api/drivers/gps',{json:{lat,lon}}).catch(()=>{});
+  },()=>{$('gpsStatus').innerText='⚠ Allow location access (needs HTTPS)';$('gpsStatus').style.color='var(--red)';},
+  {enableHighAccuracy:true,maximumAge:5000});
+  keepAwake(); document.addEventListener('visibilitychange',()=>{if(!document.hidden)keepAwake();});
+}
+async function keepAwake(){try{if('wakeLock' in navigator) wakeLock=await navigator.wakeLock.request('screen');}catch(e){}}
+let meMarker=null;
+function drawMe(){ if(!window.myPos) return; if(!meMarker) meMarker=L.circleMarker(window.myPos,{radius:9,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map); else meMarker.setLatLng(window.myPos); }
+
+async function refresh(){
+  try{ await flush(); S=await api('/api/state'); }catch(e){ return; }
+  render();
+}
+function render(){
+  if(!S) return;
+  layer.clearLayers(); drawn.clearLayers();
+  const stops=S.stops, pend=stops.filter(s=>s.route_active&&s.status!=='COMPLETED'), done=stops.filter(s=>s.status==='COMPLETED');
+  const bounds=[];
+  (S.zones||[]).forEach(z=>{const p=JSON.parse(z.polygon_json||'[]'); if(p.length>2){const poly=L.polygon(p.map(c=>[c[1],c[0]]),{color:z.color,weight:2,fillOpacity:.08}).bindTooltip(z.name).addTo(drawn); poly._zoneId=z.id;}});
+  S.routes.forEach((r,i)=>{
+    const pl=JSON.parse(r.polyline_json||'[]'), col=COLORS[i%COLORS.length];
+    if(pl.length){L.polyline(pl,{color:col,weight:4,opacity:.75}).addTo(layer);bounds.push(...pl);}
+  });
+  if(me.role==='ADMIN'){
+    S.addresses.forEach(a=>L.circleMarker([a.lat,a.lon],{radius:6,color:'#fff',weight:1,fillOpacity:1,fillColor:a.is_delivered?'#16a34a':(a.fail_count?'#dc2626':'#2563eb')}).bindPopup(`<b>${esc(a.address)}</b><br>${esc(a.phone||'No phone')}`).addTo(layer));
+    S.drivers.forEach((d,i)=>{ if(d.last_seen) L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${COLORS[i%COLORS.length]};width:auto;padding:0 8px;border-radius:12px">${esc(d.username)}</div>`})}).addTo(layer); });
+    renderAdmin();
+  } else {
+    pend.forEach((s,i)=>L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[26,26]})}).bindPopup(esc(s.address)).addTo(layer));
+    done.forEach(s=>L.circleMarker([s.lat,s.lon],{radius:6,fillColor:'#16a34a',fillOpacity:1,color:'#fff',weight:1}).addTo(layer));
+    renderDriver(pend,done);
+  }
+  drawMe();
+  if(!fitted&&bounds.length){map.fitBounds(bounds.slice(0,3000),{padding:[20,20]});fitted=true;}
+}
+const navUrl=(la,lo)=>`https://www.google.com/maps/dir/?api=1&destination=${la},${lo}&travelmode=driving`;
+function focusStop(la,lo){map.setView([la,lo],16);}
+function toggleDone(){showDone=!showDone;$('toggleDoneBtn').innerText=showDone?'Hide Done':'Show Done';render();}
+
+function renderDriver(pend,done){
+  const total=pend.length+done.length, distKm=(S.routes.reduce((a,r)=>a+(r.total_distance_m||0),0)/1000).toFixed(1);
+  const q=($('drvSearch')?.value||'').toLowerCase().trim();
+  $('progress').innerText=`${done.length}/${total} delivered · ${pend.length} left · ${distKm} km`;
+  $('progBar').style.width=(total?done.length/total*100:0)+'%';
+  const fPend=q?pend.filter(s=>s.address.toLowerCase().includes(q)):pend;
+  const fDone=showDone?(q?done.filter(s=>s.address.toLowerCase().includes(q)):done):[];
+  let h=fPend.length?'':'<div class="card">No pending stops 🎉 (or waiting for dispatch)</div>';
+  fPend.forEach((s,i)=>{
+    h+=`<div class="stop ${i===0?'next':''} ${s.status==='FAILED'?'failed':''}" onclick="focusStop(${s.lat},${s.lon})">
+      <div class="hdr"><b>${i+1}. ${s.house_name?esc(s.house_name)+' · ':''}${esc(s.address)}</b>${i===0?'<span class="badge warn">NEXT</span>':''}</div>
+      ${s.status==='FAILED'?`<div class="muted" style="color:var(--red)">Last attempt failed: ${esc(s.note)}</div>`:''}
+      <div class="row" onclick="event.stopPropagation()">
+        <a class="btn" href="${navUrl(s.lat,s.lon)}" target="_blank">Navigate</a>
+        ${s.phone?`<a class="btn call" href="tel:${esc(s.phone)}">Call</a>`:''}
+      </div>
+      <div class="row" onclick="event.stopPropagation()">
+        <button class="green" onclick="setStatus(${s.id},'COMPLETED')">Delivered ✓</button>
+        <button class="red" onclick="failStop(${s.id})">Failed</button>
+      </div></div>`;
+  });
+  fDone.forEach(s=>h+=`<div class="stop done" onclick="focusStop(${s.lat},${s.lon})">🔒 ${esc(s.address)}</div>`);
+  $('driverStops').innerHTML=h;
+}
+function openBatch(){
+  const p=S.stops.filter(s=>s.route_active&&s.status!=='COMPLETED').slice(0,9); if(!p.length) return toast('No pending stops',true);
+  const last=p[p.length-1], wp=p.slice(0,-1).map(s=>`${s.lat},${s.lon}`).join('|');
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${last.lat},${last.lon}&travelmode=driving${wp?'&waypoints='+encodeURIComponent(wp):''}`,'_blank');
+}
+
+let failTargetId=null;
+function failStop(id){failTargetId=id;$('failNote').value='';$('failModal').style.display='flex';}
+function closeFail(){$('failModal').style.display='none';failTargetId=null;}
+function pickFail(r){if(failTargetId!=null){setStatus(failTargetId,'FAILED',r);closeFail();}}
+function submitFail(){const n=$('failNote').value.trim()||'Not home';if(failTargetId!=null){setStatus(failTargetId,'FAILED',n);closeFail();}}
+function setStatus(id,status,note=''){
+  queue.push({id,status,note}); sessionStorage.setItem('rd_q',JSON.stringify(queue));
+  const s=S.stops.find(x=>x.id===id); if(s){s.status=status;s.note=note;if(status==='FAILED')s.route_active=1;} render(); flush().then(refresh);
+}
+async function flush(){
+  while(queue.length){
+    const q=queue[0];
+    try{ await api(`/api/stops/${q.id}/status`,{json:{status:q.status,note:q.note}}); }
+    catch(e){ if(e instanceof TypeError){showOffline();return;} }
+    queue.shift(); sessionStorage.setItem('rd_q',JSON.stringify(queue));
+  }
+  showOffline();
+}
+function showOffline(){const o=$('offline');o.style.display=queue.length?'block':'none';o.innerText=`Offline – ${queue.length} update(s) will sync automatically`;}
+window.addEventListener('online',()=>flush().then(refresh));
+
+function renderAdmin(){
+  const A=S.addresses, del=A.filter(a=>a.is_delivered).length, fail=A.filter(a=>!a.is_delivered&&a.fail_count).length;
+  $('adminStats').innerHTML=`<div class="hdr"><b>Today's Progress</b><span class="badge ok">${del}/${A.length}</span></div>
+    <div class="muted" style="margin-top:4px">${del} delivered · ${A.length-del} pending · ${fail} failed-before</div>
+    <div class="bar"><div style="width:${A.length?del/A.length*100:0}%"></div></div>`;
+  const days=[...new Set(A.map(a=>a.delivery_day||1))].sort((a,b)=>a-b);
+  const od=$('optDay'), curDay=od.value;
+  od.innerHTML='<option value="0">All Days</option>'+days.map(d=>`<option value="${d}" ${String(d)===curDay?'selected':''}>Day ${d} (${A.filter(a=>!a.is_delivered&&(a.delivery_day||1)===d).length})</option>`).join('');
+
+  $('stopCount').innerText=`${S.stops.length} stops`;
+  $('adminStops').innerHTML=S.stops.length?S.stops.map(s=>`<div class="list-item">
+    <div style="min-width:0"><div style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.address)}</div>
+    <div class="muted">${esc(s.driver_name)} · <span class="badge ${s.status==='COMPLETED'?'ok':s.status==='FAILED'?'err':''}">${s.status}</span>${s.note?` · ${esc(s.note)}`:''}</div></div>
+    ${s.status!=='PENDING'?`<button class="dark sm" onclick="reopenStop(${s.id})">Undo</button>`:''}
+  </div>`).join(''):'<div class="muted">No active route stops yet.</div>';
+
+  const q=($('addrSearch')?.value||'').toLowerCase().trim();
+  const stopByAddr=Object.fromEntries(S.stops.map(s=>[s.address_id,s]));
+  const zoneById=Object.fromEntries(S.zones.map(z=>[z.id,z]));
+  const drvById=Object.fromEntries(S.drivers.map(d=>[d.id,d]));
+  const addrDrv=a=>{const st=stopByAddr[a.id];if(st)return st.driver_name;const z=zoneById[a.zone_id];return z&&drvById[z.driver_id]?drvById[z.driver_id].username:'';};
+  const fA=q?A.filter(a=>a.address.toLowerCase().includes(q)||(a.house_name||'').toLowerCase().includes(q)||(a.phone||'').includes(q)||addrDrv(a).toLowerCase().includes(q)):A;
+  $('addrList').innerHTML=fA.length?fA.map(a=>{
+    const drv=addrDrv(a);
+    return `<div class="list-item">
+    <div style="min-width:0"><div style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="badge">#${a.id}</span> <span class="badge">Day ${a.delivery_day||1}</span> ${a.house_name?`<b>${esc(a.house_name)}</b> · `:''}${esc(a.address)}</div>
+    <div class="muted">${esc(a.phone||'No phone')}${drv?` · 🚚 <b>${esc(drv)}</b>`:''} · ${a.is_delivered?'<span class="badge ok">Delivered</span>':'<span class="badge">Pending</span>'}</div></div>
+    ${a.is_delivered?`<button class="dark sm" onclick="revertAddr(${a.id})">Revert</button>`:`<button class="red sm" onclick="delAddr(${a.id})">✕</button>`}
+  </div>`;}).join(''):'<div class="muted">No addresses.</div>';
+
+  $('driverList').innerHTML=S.drivers.map((d,i)=>{
+    const mine=S.stops.filter(s=>s.driver_id===d.id), dn=mine.filter(s=>s.status==='COMPLETED').length;
+    const rt=S.routes.find(r=>r.driver_id===d.id), km=rt?((rt.total_distance_m||0)/1000).toFixed(1)+' km':'no route';
+    const ago=d.last_seen?Math.round((S.now-d.last_seen)/60)+'m ago':'never';
+    return `<div class="list-item"><div><label><input type="checkbox" ${d.active?'checked':''} onchange="toggleDriver(${d.id},this.checked)"><b style="color:${COLORS[i%COLORS.length]};cursor:pointer" onclick="focusStop(${d.lat},${d.lon})">${esc(d.username)}</b></label>
+      <div class="muted">${dn}/${mine.length} done · ${km} · GPS ${ago}</div></div>
+      <div style="display:flex;gap:4px"><button class="dark sm" onclick="resetDrvPw(${d.id})" title="Reset Password">🔑</button><button class="red sm" onclick="delDriver(${d.id})">✕</button></div></div>`;}).join('');
+
+  $('zoneList').innerHTML=S.zones.map(z=>{
+    const cnt=A.filter(a=>a.zone_id===z.id).length;
+    return `<div class="list-item"><div style="flex:1"><span style="color:${z.color}">■</span> <b>${esc(z.name)}</b> <span class="muted">(${cnt})</span>
+      <select onchange="zoneDriver(${z.id},this.value)" style="margin-top:4px"><option value="">any driver</option>${S.drivers.map(d=>`<option value="${d.id}" ${d.id===z.driver_id?'selected':''}>${esc(d.username)}</option>`).join('')}</select></div>
+      <button class="red sm" onclick="delZone(${z.id})">✕</button></div>`;
+  }).join('');
+
+  $('logSummary').innerHTML=S.drivers.map((d,i)=>{
+    const mine=S.stops.filter(s=>s.driver_id===d.id), dn=mine.filter(s=>s.status==='COMPLETED').length, rem=mine.length-dn;
+    const pct=mine.length?Math.round(dn/mine.length*100):0, col=COLORS[i%COLORS.length];
+    return `<div style="margin-bottom:10px">
+      <div class="hdr" style="font-size:13px"><b>${esc(d.username)}</b>${mine.length&&rem===0?'<span class="badge ok">All Completed 🎉</span>':`<span class="muted">${dn}/${mine.length} done · ${rem} left (${pct}%)</span>`}</div>
+      <div class="bar"><div style="width:${pct}%;background:${rem===0&&mine.length?'var(--green)':col}"></div></div>
+    </div>`;
+  }).join('');
+
+  const lf=$('logDrvFilter'), curDrv=lf.value;
+  lf.innerHTML='<option value="">All Drivers</option>'+S.drivers.map(d=>`<option value="${d.id}" ${String(d.id)===curDrv?'selected':''}>${esc(d.username)}</option>`).join('');
+  const actF=$('logActFilter').value;
+  const logs=(S.logs||[]).filter(l=>(!curDrv||String(l.driver_id)===curDrv)&&(!actF||l.action===actF));
+  $('logList').innerHTML=logs.length?logs.map(l=>{
+    const sec=Math.max(0,Math.round(S.now-l.created_at)), ago=sec<60?sec+'s ago':sec<3600?Math.round(sec/60)+'m ago':Math.round(sec/3600)+'h ago';
+    const cls=(l.action==='COMPLETED'||l.action==='ALL_DONE')?'ok':l.action==='FAILED'?'err':l.action==='LOGIN'?'warn':'';
+    return `<div class="list-item"><div style="min-width:0"><div style="font-size:13px"><b>${esc(l.driver_name)}</b> <span class="badge ${cls}">${esc(l.action)}</span> <span class="muted">${ago}</span></div>
+      <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.detail)}</div></div></div>`;
+  }).join(''):'<div class="muted">No activity logs yet.</div>';
+}
+const toggleDriver=async(id,v)=>{const f=new FormData();f.append('active',v);await call(`/api/drivers/${id}/active`,{method:'POST',body:f});refresh();};
+const zoneDriver=async(id,v)=>{const f=new FormData();if(v)f.append('driver_id',v);await call(`/api/zones/${id}/driver`,{method:'POST',body:f});toast('Zone updated');};
+async function reopenStop(id){await call(`/api/stops/${id}/status`,{json:{status:'PENDING',note:''}});toast('Stop reopened');refresh();}
+async function delAddr(id){
+  const a=S.addresses.find(x=>x.id===id);
+  await call(`/api/addresses/${id}`,{method:'DELETE'});
+  if(a){lastDeleted={address:a.address,phone:a.phone||'',lat:a.lat,lon:a.lon};$('undoDelBtn').style.display='inline-block';}
+  S.addresses=S.addresses.filter(x=>x.id!==id); render(); toast('Address deleted'); refresh();
+}
+async function revertAddr(id){await call(`/api/addresses/${id}/revert`,{method:'POST'});toast('Address reverted to pending');refresh();}
+async function undoDelete(){
+  if(!lastDeleted) return;
+  await call('/api/addresses',{json:lastDeleted});
+  lastDeleted=null; $('undoDelBtn').style.display='none'; toast('Address restored'); refresh();
+}
+async function delZone(id){await call(`/api/zones/${id}`,{method:'DELETE'});toast('Zone deleted');refresh();}
+async function delDriver(id){if(!confirm('Delete this driver?'))return;await call(`/api/drivers/${id}`,{method:'DELETE'});toast('Driver deleted');refresh();}
+async function resetDrvPw(id){const p=prompt('New password for driver:');if(!p)return;await call(`/api/drivers/${id}/password`,{json:{password:p}});toast('Password updated');}
+async function addDriver(){
+  const u=$('drvUser').value.trim(), p=$('drvPass').value; if(!u||!p) return toast('Enter username & password',true);
+  await call('/api/drivers',{json:{username:u,password:p}}); $('drvUser').value=''; $('drvPass').value=''; toast('Driver created'); refresh();
+}
+async function exportCsv(){
+  const r=await fetch('/api/export.csv',{headers:{Authorization:'Bearer '+token}});
+  if(!r.ok) return toast('Export failed',true);
+  const b=await r.blob(), u=URL.createObjectURL(b), a=document.createElement('a');
+  a.href=u; a.download='routedriver_report.csv'; a.click(); URL.revokeObjectURL(u);
+}
+async function uploadCsv(){
+  const file=$('csvFile').files[0]; if(!file) return toast('Choose a CSV file',true);
+  if($('replace').checked&&!confirm('This deletes ALL existing data. Continue?')) return;
+  const fd=new FormData(); fd.append('file',file); fd.append('replace',$('replace').checked);
+  $('upBtn').disabled=true; $('upBtn').innerText='Uploading & geocoding…';
+  try{const r=await call('/api/addresses/upload',{method:'POST',body:fd});
+    toast(`Added ${r.added} address(es)`+(r.failed.length?` (${r.failed.length} failed)`:''));fitted=false;}
+  finally{$('upBtn').disabled=false;$('upBtn').innerText='Upload CSV';refresh();}
+}
+async function addAddr(){
+  const a=$('newAddr').value.trim(), h=$('newHouse').value.trim(), p=$('newPhone').value.trim(); if(!a)return;
+  const r=await call('/api/addresses',{json:{address:a,house_name:h,phone:p}});
+  if(r.failed.length) toast('Could not locate that address',true); else toast('Address added');
+  $('newAddr').value=''; $('newHouse').value=''; $('newPhone').value=''; refresh();
+}
+async function autoZones(){const f=new FormData();f.append('num_zones',$('numZones').value);await call('/api/zones/auto',{method:'POST',body:f});toast('Zones split');refresh();}
+async function clearZones(){await call('/api/zones/clear',{method:'POST'});toast('Zones cleared');refresh();}
+async function splitDays(){const f=new FormData();f.append('num_days',$('numDays').value);const r=await call('/api/days/split',{method:'POST',body:f});toast(`Split into ${r.days} day(s)`);refresh();}
+async function runOptimization(){
+  $('optBtn').disabled=true;$('optBtn').innerText='Optimizing…';
+  const f=new FormData(); const d=$('optDay').value; if(d&&d!=='0') f.append('day',d);
+  try{const r=await call('/api/optimize',{method:'POST',body:f});toast(`Planned ${r.planned} stops`+(r.unassigned?` (${r.unassigned} unassigned)`:''));fitted=false;}
+  finally{$('optBtn').disabled=false;$('optBtn').innerText='Optimize Drivers';refresh();}
+}
+async function resetDay(){if(confirm('Delete ALL addresses, zones and routes?')){await call('/api/reset',{method:'POST'});toast('Day reset');refresh();}}
+</script>
+</body>
+</html>

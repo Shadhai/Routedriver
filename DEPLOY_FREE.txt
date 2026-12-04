@@ -1,0 +1,45 @@
+ROUTEDRIVER - 100% FREE ONLINE DEPLOYMENT GUIDE
+=================================================
+
+STEP 1: Push your code to GitHub (Free)
+---------------------------------------
+1. Create a free account at https://github.com
+2. Create a new repository (e.g. "routedriver").
+3. In your project folder (D:\exe_del), run:
+   git init
+   git add .
+   git commit -m "Initial RouteDriver commit"
+   git branch -M main
+   git remote add origin https://github.com/YOUR_USERNAME/routedriver.git
+   git push -u origin main
+
+STEP 2: Deploy Free on Render.com (HTTPS included)
+--------------------------------------------------
+1. Go to https://render.com and sign in with GitHub (Free).
+2. Click "New +" -> "Web Service" (or "Blueprint" to auto-read render.yaml).
+3. Select your "routedriver" GitHub repository.
+4. Set:
+   - Runtime: Python 3
+   - Build Command: pip install -r requirements.txt
+   - Start Command: uvicorn app:app --host 0.0.0.0 --port $PORT
+   - Instance Type: Free
+5. (Optional) Under Environment Variables, set:
+   - ADMIN_PASSWORD = your_admin_password
+   - DRIVER_PASSWORD = your_driver_password
+6. Click "Create Web Service". Wait ~2-3 minutes for the build.
+7. Render gives you a live HTTPS URL: https://routedriver.onrender.com
+
+STEP 3: Install on Mobile (Android / iPhone)
+--------------------------------------------
+1. Open your https://routedriver.onrender.com URL on your phone's browser.
+2. On Android (Chrome): Tap "Download / Install App" on the login screen
+   (or Chrome menu -> "Install app").
+3. On iPhone (Safari): Tap the Share icon -> "Add to Home Screen".
+4. Drivers can now log in, stream live GPS, and update deliveries 24/7
+   even when your laptop is turned off.
+
+NOTE ON FREE TIER:
+- Render Free Web Services sleep after 15 minutes of inactivity (wakes up
+  in ~30 seconds on the next request).
+- All map tiles (OpenStreetMap), geocoding (Nominatim), and routing (OSRM)
+  are 100% free with no API keys required.
