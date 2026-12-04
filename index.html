@@ -306,7 +306,12 @@ function render(){
   });
   if(me.role==='ADMIN'){
     S.addresses.forEach(a=>L.circleMarker([a.lat,a.lon],{radius:6,color:'#fff',weight:1,fillOpacity:1,fillColor:a.is_delivered?'#16a34a':(a.fail_count?'#dc2626':'#2563eb')}).bindPopup(`<b>${esc(a.address)}</b><br>${esc(a.phone||'No phone')}`).addTo(layer));
-    S.drivers.forEach((d,i)=>{ if(d.last_seen) L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${COLORS[i%COLORS.length]};width:auto;padding:0 8px;border-radius:12px">${esc(d.username)}</div>`})}).addTo(layer); });
+    S.drivers.forEach((d,i)=>{
+      const mine=S.stops.filter(s=>s.driver_id===d.id), dn=mine.filter(s=>s.status==='COMPLETED').length;
+      const ago=d.last_seen?Math.round((S.now-d.last_seen)/60)+'m ago':'default depot';
+      L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${COLORS[i%COLORS.length]};width:auto;padding:0 8px;border-radius:12px;white-space:nowrap">🚚 ${esc(d.username)}</div>`})})
+        .bindPopup(`<b>🚚 ${esc(d.username)}</b><br>${dn}/${mine.length} stops done<br>GPS: ${ago}<br>${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}`).addTo(layer);
+    });
     renderAdmin();
   } else {
     pend.forEach((s,i)=>L.marker([s.lat,s.lon],{icon:L.divIcon({className:'',html:`<div class="pin">${i+1}</div>`,iconSize:[26,26]})}).bindPopup(esc(s.address)).addTo(layer));
