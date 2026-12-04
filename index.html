@@ -108,6 +108,7 @@ a.btn.call{background:#7c3aed}
         <input id="newAddr" placeholder="Street address or Google Maps / location link" onkeydown="if(event.key==='Enter')addAddr()" />
         <input id="newHouse" placeholder="House Name / Landmark (optional, e.g. X House)" onkeydown="if(event.key==='Enter')addAddr()" />
         <input id="newPhone" placeholder="Phone (optional)" onkeydown="if(event.key==='Enter')addAddr()" />
+        <label class="muted" style="display:flex;align-items:center;margin-top:6px"><input type="checkbox" id="newPrio" />High Priority (⚡ VIP Stop)</label>
         <button class="dark" onclick="addAddr()">Add Address</button>
       </div>
       <div class="card">
@@ -223,7 +224,7 @@ function toast(msg,err=false){const t=$('toast');t.innerText=msg;t.style.backgro
 const map=L.map('map').setView([16.5062,80.6480],13);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
 const layer=L.layerGroup().addTo(map), drawn=new L.FeatureGroup().addTo(map);
-map.addControl(new L.Control.Draw({draw:{polygon:true,rectangle:true,polyline:false,circle:false,marker:false,circlemarker:false},edit:{featureGroup:drawn}}));
+const drawCtrl=new L.Control.Draw({draw:{polygon:true,rectangle:true,polyline:false,circle:false,marker:false,circlemarker:false},edit:{featureGroup:drawn}});
 map.on(L.Draw.Event.CREATED,async e=>{
   if(!me||me.role!=='ADMIN') return;
   const coords=e.layer.getLatLngs()[0].map(ll=>[ll.lng,ll.lat]);
@@ -268,6 +269,7 @@ function logout(){
 function start(user){
   me=user; $('loginBox').style.display='none';
   $(me.role==='ADMIN'?'adminPanel':'driverPanel').style.display='flex';
+  if(me.role==='ADMIN'){map.addControl(drawCtrl);}
   if(me.role==='DRIVER'){$('driverTitle').innerText='Driver: '+me.username;startGps();}
   refresh(); setInterval(refresh,10000);
 }
@@ -299,17 +301,17 @@ function render(){
   layer.clearLayers(); drawn.clearLayers();
   const stops=S.stops, pend=stops.filter(s=>s.route_active&&s.status!=='COMPLETED'), done=stops.filter(s=>s.status==='COMPLETED');
   const bounds=[];
-  (S.zones||[]).forEach(z=>{const p=JSON.parse(z.polygon_json||'[]'); if(p.length>2){const poly=L.polygon(p.map(c=>[c[1],c[0]]),{color:z.color,weight:2,fillOpacity:.08}).bindTooltip(z.name).addTo(drawn); poly._zoneId=z.id;}});
-  S.routes.forEach((r,i)=>{
-    const pl=JSON.parse(r.polyline_json||'[]'), col=COLORS[i%COLORS.length];
+  (S.zones||[]).forEach(z=>{const p=JSON.parse(z.polygon_json||'[]'); if(p.length>2){const poly=L.polygon(p.map(c=>[c[1],c[0]]),{color:z.color,weight:2,fillOpacity:.08}).bindTooltip(esc(z.name)).addTo(drawn); poly._zoneId=z.id;}});
+  S.routes.forEach(r=>{
+    const pl=JSON.parse(r.polyline_json||'[]'), di=S.drivers.findIndex(d=>d.id===r.driver_id), col=COLORS[(di>=0?di:0)%COLORS.length];
     if(pl.length){L.polyline(pl,{color:col,weight:4,opacity:.75}).addTo(layer);bounds.push(...pl);}
   });
   if(me.role==='ADMIN'){
     S.addresses.forEach(a=>L.circleMarker([a.lat,a.lon],{radius:6,color:'#fff',weight:1,fillOpacity:1,fillColor:a.is_delivered?'#16a34a':(a.fail_count?'#dc2626':'#2563eb')}).bindPopup(`<b>${esc(a.address)}</b><br>${esc(a.phone||'No phone')}`).addTo(layer));
-    S.drivers.forEach((d,i)=>{
-      const mine=S.stops.filter(s=>s.driver_id===d.id), dn=mine.filter(s=>s.status==='COMPLETED').length;
+    S.drivers.filter(d=>d.active).forEach(d=>{
+      const di=S.drivers.findIndex(x=>x.id===d.id), mine=S.stops.filter(s=>s.driver_id===d.id), dn=mine.filter(s=>s.status==='COMPLETED').length;
       const ago=d.last_seen?Math.round((S.now-d.last_seen)/60)+'m ago':'default depot';
-      L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${COLORS[i%COLORS.length]};width:auto;padding:0 8px;border-radius:12px;white-space:nowrap">🚚 ${esc(d.username)}</div>`})})
+      L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',html:`<div class="pin" style="background:${COLORS[di%COLORS.length]};width:auto;padding:0 8px;border-radius:12px;white-space:nowrap">🚚 ${esc(d.username)}</div>`})})
         .bindPopup(`<b>🚚 ${esc(d.username)}</b><br>${dn}/${mine.length} stops done<br>GPS: ${ago}<br>${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}`).addTo(layer);
     });
     renderAdmin();
@@ -335,7 +337,7 @@ function renderDriver(pend,done){
   let h=fPend.length?'':'<div class="card">No pending stops 🎉 (or waiting for dispatch)</div>';
   fPend.forEach((s,i)=>{
     h+=`<div class="stop ${i===0?'next':''} ${s.status==='FAILED'?'failed':''}" onclick="focusStop(${s.lat},${s.lon})">
-      <div class="hdr"><b>${i+1}. ${s.house_name?esc(s.house_name)+' · ':''}${esc(s.address)}</b>${i===0?'<span class="badge warn">NEXT</span>':''}</div>
+      <div class="hdr"><b>${i+1}. ${s.house_name?esc(s.house_name)+' · ':''}${esc(s.address)}</b><span>${s.priority?'<span class="badge err">⚡ PRIORITY</span> ':''}${i===0?'<span class="badge warn">NEXT</span>':''}</span></div>
       ${s.status==='FAILED'?`<div class="muted" style="color:var(--red)">Last attempt failed: ${esc(s.note)}</div>`:''}
       <div class="row" onclick="event.stopPropagation()">
         <a class="btn" href="${navUrl(s.lat,s.lon)}" target="_blank">Navigate</a>
@@ -401,9 +403,9 @@ function renderAdmin(){
   $('addrList').innerHTML=fA.length?fA.map(a=>{
     const drv=addrDrv(a);
     return `<div class="list-item">
-    <div style="min-width:0"><div style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="badge">#${a.id}</span> <span class="badge">Day ${a.delivery_day||1}</span> ${a.house_name?`<b>${esc(a.house_name)}</b> · `:''}${esc(a.address)}</div>
+    <div style="min-width:0"><div style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="badge">#${a.id}</span> <span class="badge">Day ${a.delivery_day||1}</span> ${a.priority?'<span class="badge err">⚡</span> ':''}${a.house_name?`<b>${esc(a.house_name)}</b> · `:''}${esc(a.address)}</div>
     <div class="muted">${esc(a.phone||'No phone')}${drv?` · 🚚 <b>${esc(drv)}</b>`:''} · ${a.is_delivered?'<span class="badge ok">Delivered</span>':'<span class="badge">Pending</span>'}</div></div>
-    ${a.is_delivered?`<button class="dark sm" onclick="revertAddr(${a.id})">Revert</button>`:`<button class="red sm" onclick="delAddr(${a.id})">✕</button>`}
+    <div style="display:flex;gap:4px">${!a.is_delivered?`<button class="dark sm" onclick="togglePrio(${a.id},${a.priority?0:1})" title="Toggle Priority">⚡</button>`:''}${a.is_delivered?`<button class="dark sm" onclick="revertAddr(${a.id})">Revert</button>`:`<button class="red sm" onclick="delAddr(${a.id})">✕</button>`}</div>
   </div>`;}).join(''):'<div class="muted">No addresses.</div>';
 
   $('driverList').innerHTML=S.drivers.map((d,i)=>{
@@ -478,11 +480,12 @@ async function uploadCsv(){
     toast(`Added ${r.added} address(es)`+(r.failed.length?` (${r.failed.length} failed)`:''));fitted=false;}
   finally{$('upBtn').disabled=false;$('upBtn').innerText='Upload CSV';refresh();}
 }
+async function togglePrio(id,p){const f=new FormData();f.append('priority',p);await call(`/api/addresses/${id}/priority`,{method:'POST',body:f});toast(p?'Marked High Priority':'Set Normal Priority');refresh();}
 async function addAddr(){
-  const a=$('newAddr').value.trim(), h=$('newHouse').value.trim(), p=$('newPhone').value.trim(); if(!a)return;
-  const r=await call('/api/addresses',{json:{address:a,house_name:h,phone:p}});
+  const a=$('newAddr').value.trim(), h=$('newHouse').value.trim(), p=$('newPhone').value.trim(), pr=$('newPrio').checked?1:0; if(!a)return;
+  const r=await call('/api/addresses',{json:{address:a,house_name:h,phone:p,priority:pr}});
   if(r.failed.length) toast('Could not locate that address',true); else toast('Address added');
-  $('newAddr').value=''; $('newHouse').value=''; $('newPhone').value=''; refresh();
+  $('newAddr').value=''; $('newHouse').value=''; $('newPhone').value=''; $('newPrio').checked=false; refresh();
 }
 async function autoZones(){const f=new FormData();f.append('num_zones',$('numZones').value);await call('/api/zones/auto',{method:'POST',body:f});toast('Zones split');refresh();}
 async function clearZones(){await call('/api/zones/clear',{method:'POST'});toast('Zones cleared');refresh();}

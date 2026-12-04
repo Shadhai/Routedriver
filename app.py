@@ -45,7 +45,7 @@ def init_db():
             role TEXT, lat REAL DEFAULT 16.5062, lon REAL DEFAULT 80.6480, last_seen REAL DEFAULT 0, active INTEGER DEFAULT 1);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id INTEGER, created REAL);
         CREATE TABLE IF NOT EXISTS addresses (id INTEGER PRIMARY KEY AUTOINCREMENT, address TEXT, house_name TEXT DEFAULT '', phone TEXT DEFAULT '',
-            lat REAL, lon REAL, zone_id INTEGER, delivery_day INTEGER DEFAULT 1, is_delivered INTEGER DEFAULT 0, delivered_at REAL, fail_count INTEGER DEFAULT 0);
+            lat REAL, lon REAL, zone_id INTEGER, delivery_day INTEGER DEFAULT 1, priority INTEGER DEFAULT 0, is_delivered INTEGER DEFAULT 0, delivered_at REAL, fail_count INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS zones (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, color TEXT, polygon_json TEXT, driver_id INTEGER);
         CREATE TABLE IF NOT EXISTS routes (id INTEGER PRIMARY KEY AUTOINCREMENT, driver_id INTEGER, polyline_json TEXT,
             total_distance_m INTEGER, active INTEGER DEFAULT 1, created REAL);
@@ -59,7 +59,8 @@ def init_db():
                                     ("driver2", drv, "DRIVER", 16.5020, 80.6520), ("driver3", drv, "DRIVER", 16.5120, 80.6400)]:
             db.execute("INSERT OR IGNORE INTO users (username,password,role,lat,lon) VALUES (?,?,?,?,?)", (n, hash_pw(pw), role, la, lo))
         for col_sql in ("ALTER TABLE addresses ADD COLUMN house_name TEXT DEFAULT ''",
-                        "ALTER TABLE addresses ADD COLUMN delivery_day INTEGER DEFAULT 1"):
+                        "ALTER TABLE addresses ADD COLUMN delivery_day INTEGER DEFAULT 1",
+                        "ALTER TABLE addresses ADD COLUMN priority INTEGER DEFAULT 0"):
             try:
                 db.execute(col_sql)
             except sqlite3.OperationalError:
@@ -150,7 +151,7 @@ def state(u=Depends(current_user)):
     with get_db() as db:
         flt, args = ("", ()) if adm else ("AND r.driver_id=?", (u["id"],))
         stops = [dict(r) for r in db.execute(f"""
-            SELECT rs.*, a.address,a.house_name,a.phone,a.lat,a.lon,r.driver_id,r.active AS route_active,us.username AS driver_name
+            SELECT rs.*, a.address,a.house_name,a.phone,a.lat,a.lon,a.priority,r.driver_id,r.active AS route_active,us.username AS driver_name
             FROM route_stops rs JOIN addresses a ON a.id=rs.address_id JOIN routes r ON r.id=rs.route_id
             JOIN users us ON us.id=r.driver_id WHERE (r.active=1 OR rs.status='COMPLETED') {flt}
             ORDER BY r.active DESC, rs.seq""", args)]
@@ -194,7 +195,7 @@ def ingest(rows, replace=False):
     geo, added, failed = Nominatim(user_agent="routedriver_app"), 0, []
     with get_db() as db:
         if replace:
-            for t in ("route_stops", "routes", "zones", "addresses"): db.execute(f"DELETE FROM {t}")
+            for t in ("route_stops", "routes", "zones", "addresses", "driver_logs"): db.execute(f"DELETE FROM {t}")
         seen = {r["address"].strip().lower() for r in db.execute("SELECT address FROM addresses")}
         for r in rows:
             addr = str(r.get("address") or "").strip()
@@ -215,7 +216,9 @@ def ingest(rows, replace=False):
             ph = r.get("phone"); ph = "" if ph is None or (isinstance(ph, float) and math.isnan(ph)) else str(ph)
             hn = r.get("house_name") or r.get("house") or ""
             hn = "" if hn is None or (isinstance(hn, float) and math.isnan(hn)) else str(hn).strip()
-            db.execute("INSERT INTO addresses (address,house_name,phone,lat,lon) VALUES (?,?,?,?,?)", (addr, hn, ph, lat, lon))
+            pr_raw = str(r.get("priority") or "0").strip().lower()
+            pr = 1 if pr_raw in ("1", "true", "high", "yes") else 0
+            db.execute("INSERT INTO addresses (address,house_name,phone,lat,lon,priority) VALUES (?,?,?,?,?,?)", (addr, hn, ph, lat, lon, pr))
             seen.add(addr.lower()); added += 1
     return {"added": added, "failed": failed}
 
@@ -230,6 +233,7 @@ class AddrReq(BaseModel):
     address: str
     house_name: str = ""
     phone: str = ""
+    priority: int = 0
     lat: Optional[float] = None
     lon: Optional[float] = None
 
@@ -249,6 +253,12 @@ def revert_address(aid: int, _=Depends(admin_only)):
     with get_db() as db:
         db.execute("UPDATE addresses SET is_delivered=0, delivered_at=NULL WHERE id=?", (aid,))
         db.execute("UPDATE route_stops SET status='PENDING', updated_at=? WHERE address_id=? AND status='COMPLETED'", (time.time(), aid))
+    return {"ok": True}
+
+@app.post("/api/addresses/{aid}/priority")
+def toggle_priority(aid: int, priority: int = Form(...), _=Depends(admin_only)):
+    with get_db() as db:
+        db.execute("UPDATE addresses SET priority=? WHERE id=?", (1 if priority else 0, aid))
     return {"ok": True}
 
 @app.post("/api/reset")
@@ -375,6 +385,7 @@ def export_csv(_=Depends(admin_only)):
             LEFT JOIN route_stops rs ON rs.address_id=a.id
             LEFT JOIN routes r ON r.id=rs.route_id AND (r.active=1 OR rs.status='COMPLETED')
             LEFT JOIN users u ON u.id=r.driver_id
+            GROUP BY a.id
             ORDER BY a.id
         """).fetchall()
     buf = io.StringIO()
@@ -438,7 +449,7 @@ def optimize(day: Optional[int] = Form(None), _=Depends(admin_only)):
             idx = manager.NodeToIndex(nd + k)
             drv = zone_driver.get(a["zone_id"])
             if drv in d_index: routing.SetAllowedVehiclesForIndex([d_index[drv]], idx)  # respect zones
-            routing.AddDisjunction([idx], 1_000_000)  # never fail whole plan for one bad stop
+            routing.AddDisjunction([idx], 10_000_000 if a.get("priority") else 1_000_000)  # prioritize VIP stops
         p = pywrapcp.DefaultRoutingSearchParameters()
         p.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
         p.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
